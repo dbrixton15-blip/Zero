@@ -1,0 +1,460 @@
+import React, { useState, useRef, useEffect } from 'react';
+import { Send, User, Calculator, Search, Loader, Lock, Shield, Terminal } from 'lucide-react';
+import * as math from 'mathjs';
+
+export default function ZeroAI() {
+  const [authenticated, setAuthenticated] = useState(false);
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState(false);
+  const [messages, setMessages] = useState([
+    { role: 'assistant', content: 'ACCESS GRANTED. ZERO systems online. I can execute searches, perform calculations, and analyze data. What is your command?', links: [] }
+  ]);
+  const [input, setInput] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const messagesEndRef = useRef(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  const handleLogin = () => {
+    if (password.toLowerCase() === 'zero') {
+      setAuthenticated(true);
+      setLoginError(false);
+    } else {
+      setLoginError(true);
+      setTimeout(() => setLoginError(false), 2000);
+    }
+  };
+
+  const handleLoginKeyPress = (e) => {
+    if (e.key === 'Enter') {
+      handleLogin();
+    }
+  };
+
+  const detectMath = (text) => {
+    const mathKeywords = ['calculate', 'compute', 'solve', 'what is', 'how much', 'plus', 'minus', 'times', 'divided', 'sqrt', 'square root', 'power', 'sin', 'cos', 'tan'];
+    const hasMathKeyword = mathKeywords.some(keyword => text.toLowerCase().includes(keyword));
+    const hasMathSymbols = /[\d+\-*/()^]/.test(text) && /[+\-*/^()]/.test(text);
+    return hasMathKeyword || hasMathSymbols;
+  };
+
+  const extractAndCalculate = (text) => {
+    try {
+      const expressions = text.match(/[\d+\-*/().\s^]+/g);
+      
+      if (expressions) {
+        for (let expr of expressions) {
+          expr = expr.trim();
+          if (expr.length > 1 && /\d/.test(expr)) {
+            try {
+              const result = math.evaluate(expr);
+              if (typeof result === 'number' && !isNaN(result)) {
+                return { success: true, expression: expr, result };
+              }
+            } catch (e) {
+              continue;
+            }
+          }
+        }
+      }
+
+      const cleaned = text.replace(/calculate|compute|solve|what is|how much is|equals?|=/gi, '').trim();
+      if (cleaned) {
+        const result = math.evaluate(cleaned);
+        return { success: true, expression: cleaned, result };
+      }
+    } catch (error) {
+      return { success: false };
+    }
+    return { success: false };
+  };
+
+  const shouldSearch = (text) => {
+    const lowerMsg = text.toLowerCase();
+    
+    if (lowerMsg.match(/^(hi|hello|hey|greetings)$/)) return false;
+    if (lowerMsg.includes('your name') || lowerMsg === 'who are you') return false;
+    if (lowerMsg.includes('how are you')) return false;
+    if (lowerMsg.match(/\b(thanks|thank you|thx)\b/) && lowerMsg.length < 20) return false;
+    if (lowerMsg.match(/\b(bye|goodbye|see you)\b/)) return false;
+    
+    const searchTriggers = [
+      'best', 'top', 'what are', 'who is', 'where is', 'when did', 'how to',
+      'find', 'search', 'look up', 'tell me about', 'information about',
+      'latest', 'current', 'news', 'recent', 'recommend', 'restaurants',
+      'shops', 'stores', 'places', 'hotels', 'weather', 'price',
+      'more info', 'more about', 'tell me more', 'explain', 'describe',
+      'details', 'learn about', 'what is', 'show me', 'find me'
+    ];
+    
+    return searchTriggers.some(trigger => lowerMsg.includes(trigger));
+  };
+
+  const searchWeb = async (query) => {
+    setIsSearching(true);
+    try {
+      const searchQuery = encodeURIComponent(query);
+      
+      // Try to fetch from multiple sources
+      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${searchQuery}&format=json&origin=*&srlimit=5`;
+      
+      const response = await fetch(wikiUrl);
+      const data = await response.json();
+      
+      if (data.query && data.query.search && data.query.search.length > 0) {
+        const results = data.query.search.slice(0, 5);
+        let resultText = `>> GOOGLE AI SEARCH INITIATED: "${query}"\n>> COMPILING INTELLIGENCE...\n\n`;
+        
+        // Create a comprehensive summary
+        const topResult = results[0];
+        const cleanSnippet = topResult.snippet.replace(/<[^>]*>/g, '');
+        
+        resultText += `>> PRIMARY INTEL:\n${cleanSnippet}\n\n`;
+        
+        if (results.length > 1) {
+          resultText += `>> ADDITIONAL DATA SOURCES:\n`;
+          results.slice(1, 4).forEach((result, index) => {
+            const snippet = result.snippet.replace(/<[^>]*>/g, '').substring(0, 100);
+            resultText += `[${index + 2}] ${result.title}: ${snippet}...\n`;
+          });
+          resultText += `\n`;
+        }
+        
+        resultText += `>> ANALYSIS COMPLETE. Deploy deep search protocols?`;
+        
+        const googleUrl = `https://www.google.com/search?q=${searchQuery}`;
+        const youtubeUrl = `https://www.youtube.com/results?search_query=${searchQuery}`;
+        const chatgptUrl = `https://chatgpt.com/?q=${searchQuery}`;
+        const wikiPageUrl = `https://en.wikipedia.org/wiki/${encodeURIComponent(topResult.title.replace(/ /g, '_'))}`;
+        
+        const links = [
+          { name: 'ðŸ¤– GOOGLE AI: Full Answer', url: googleUrl },
+          { name: 'ðŸ’¬ CHATGPT: AI Analysis', url: chatgptUrl },
+          { name: 'ðŸ“– DEEP DIVE: Wikipedia', url: wikiPageUrl },
+          { name: 'ðŸŽ¥ VIDEO INTEL: YouTube', url: youtubeUrl }
+        ];
+        
+        return {
+          text: resultText,
+          links: links
+        };
+      } else {
+        const googleUrl = `https://www.google.com/search?q=${searchQuery}`;
+        const youtubeUrl = `https://www.youtube.com/results?search_query=${searchQuery}`;
+        const chatgptUrl = `https://chatgpt.com/?q=${searchQuery}`;
+        
+        return {
+          text: `>> GOOGLE AI QUERY: "${query}"\n>> LOCAL DATABASE: Limited intel\n>> RECOMMENDATION: Deploy Google AI for comprehensive analysis\n\n>> External intelligence protocols standing by.`,
+          links: [
+            { name: 'ðŸ¤– ASK GOOGLE AI', url: googleUrl },
+            { name: 'ðŸ’¬ ASK CHATGPT', url: chatgptUrl },
+            { name: 'ðŸŽ¥ STREAM: YouTube', url: youtubeUrl },
+            { name: 'ðŸ“š ARCHIVE: Wikipedia', url: `https://en.wikipedia.org/wiki/Special:Search?search=${searchQuery}` }
+          ]
+        };
+      }
+    } catch (error) {
+      const googleUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+      const youtubeUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+      const chatgptUrl = `https://chatgpt.com/?q=${encodeURIComponent(query)}`;
+      
+      return {
+        text: `>> CONNECTION ERROR: Local search interrupted\n>> FALLBACK: Redirecting to Google AI systems\n>> CLICK BELOW: Direct access to Google's AI answer`,
+        links: [
+          { name: 'ðŸ¤– GOOGLE AI: Get Answer', url: googleUrl },
+          { name: 'ðŸ’¬ CHATGPT: Get Answer', url: chatgptUrl },
+          { name: 'ðŸŽ¥ STREAM: YouTube', url: youtubeUrl }
+        ]
+      };
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const generateResponse = async (userMessage) => {
+    const lowerMsg = userMessage.toLowerCase();
+
+    // Check if user wants to force web search with "web" at the end
+    const forceWebSearch = lowerMsg.trim().endsWith(' web') || lowerMsg.trim().endsWith('web');
+    
+    // Check if message contains a URL
+    const urlPattern = /(https?:\/\/[^\s]+)/g;
+    const urls = userMessage.match(urlPattern);
+    if (urls && urls.length > 0 && !forceWebSearch) {
+      // Open the first URL found
+      window.open(urls[0], '_blank');
+      return `>> LINK DETECTED: ${urls[0]}\n>> DEPLOYING NAVIGATION PROTOCOL\n>> Opening in new tab...`;
+    }
+
+    // If "web" is at the end, remove it and force search
+    let searchQuery = userMessage;
+    if (forceWebSearch) {
+      searchQuery = userMessage.replace(/\s*web\s*$/i, '').trim();
+      const searchResult = await searchWeb(searchQuery);
+      return searchResult;
+    }
+
+    // Check for math first
+    if (detectMath(lowerMsg)) {
+      const mathResult = extractAndCalculate(userMessage);
+      if (mathResult.success) {
+        return `>> CALCULATION COMPLETE\n>> ${mathResult.expression} = ${mathResult.result}`;
+      } else {
+        return ">> ERROR: Cannot parse expression\n>> TRY: '25 * 4' or 'sqrt(144)'";
+      }
+    }
+
+    // Handle basic greetings without search
+    if (lowerMsg.match(/^(hi|hello|hey|greetings)$/)) {
+      return ">> ZERO online. Awaiting commands.";
+    }
+
+    if (lowerMsg.includes('how are you')) {
+      return ">> SYSTEMS: Operational\n>> STATUS: All protocols active\n>> READY: For deployment";
+    }
+
+    if (lowerMsg.includes('your name') || lowerMsg === 'who are you') {
+      return ">> IDENTITY: ZERO\n>> TYPE: Advanced AI System\n>> CAPABILITIES: Web search, calculations, data analysis\n>> ACCESS LEVEL: Administrator";
+    }
+
+    if (lowerMsg.includes('what can you do') || lowerMsg === 'help') {
+      return ">> ZERO CAPABILITIES:\n\n[+] Web reconnaissance\n[+] YouTube access\n[+] Follow-up analysis\n[+] Mathematical computation\n[+] Real-time data processing\n[+] Direct link navigation\n[+] Force web search (add 'web' at end)\n\n>> COMMAND EXAMPLES:\n'Best pizza shops' or 'hello web' to force search\n'tell me more' then 'take me to youtube'\nOr paste any link to navigate instantly!";
+    }
+
+    if (lowerMsg.includes('time') || lowerMsg.includes('date')) {
+      return `>> SYSTEM TIME: ${new Date().toLocaleString()}\n>> TIMESTAMP LOGGED`;
+    }
+
+    if (lowerMsg.match(/\b(thanks|thank you|thx)\b/) && lowerMsg.length < 15) {
+      return ">> ACKNOWLEDGED. ZERO standing by for next command.";
+    }
+
+    if (lowerMsg.match(/\b(bye|goodbye|see you)\b/)) {
+      return ">> SESSION TERMINATING. ZERO systems on standby.";
+    }
+
+    // For everything else, search the web
+    const searchResult = await searchWeb(userMessage);
+    return searchResult;
+  };
+
+  const handleSend = async () => {
+    if (!input.trim()) return;
+
+    const userMessage = { role: 'user', content: input };
+    setMessages(prev => [...prev, userMessage]);
+    const currentInput = input;
+    setInput('');
+    setIsTyping(true);
+
+    setTimeout(async () => {
+      const response = await generateResponse(currentInput);
+      const assistantMessage = { 
+        role: 'assistant', 
+        content: typeof response === 'string' ? response : response.text,
+        links: typeof response === 'object' ? response.links : []
+      };
+      setMessages(prev => [...prev, assistantMessage]);
+      setIsTyping(false);
+    }, 300);
+  };
+
+  const handleKeyPress = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  if (!authenticated) {
+    return (
+      <div className="flex items-center justify-center h-screen bg-black">
+        <div className="w-full max-w-md p-8">
+          <div className="bg-gradient-to-br from-gray-900 to-black border-2 border-green-500 rounded-lg p-8 shadow-2xl shadow-green-500/50">
+            <div className="flex justify-center mb-6">
+              <div className="relative">
+                <Shield className="text-green-500 animate-pulse" size={64} />
+                <Lock className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-green-400" size={32} />
+              </div>
+            </div>
+            
+            <h1 className="text-3xl font-bold text-green-500 text-center mb-2 font-mono">
+              FIREWALL ACTIVE
+            </h1>
+            <p className="text-green-400 text-center mb-6 font-mono text-sm">
+              ZERO SECURITY PROTOCOL v2.0
+            </p>
+            
+            <div className="space-y-4">
+              <div className="bg-black border border-green-500 rounded p-3">
+                <p className="text-green-400 font-mono text-xs mb-2">&gt;&gt; ACCESS RESTRICTED</p>
+                <p className="text-green-300 font-mono text-xs">&gt;&gt; AUTHENTICATION REQUIRED</p>
+              </div>
+              
+              <div>
+                <div className="mb-4">
+                  <label className="block text-green-500 font-mono text-sm mb-2">
+                    ENTER PASSWORD:
+                  </label>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    onKeyPress={handleLoginKeyPress}
+                    className="w-full bg-black border-2 border-green-500 text-green-400 px-4 py-3 rounded font-mono focus:outline-none focus:border-green-300 focus:shadow-lg focus:shadow-green-500/50"
+                    placeholder="****"
+                    autoFocus
+                  />
+                </div>
+                
+                {loginError && (
+                  <div className="bg-red-900/30 border border-red-500 text-red-400 px-4 py-2 rounded mb-4 font-mono text-sm animate-pulse">
+                    &gt;&gt; ACCESS DENIED
+                  </div>
+                )}
+                
+                <button
+                  onClick={handleLogin}
+                  className="w-full bg-green-600 hover:bg-green-500 text-black font-bold py-3 rounded font-mono transition-all shadow-lg shadow-green-500/50 hover:shadow-green-400/70"
+                >
+                  &gt;&gt; AUTHENTICATE
+                </button>
+              </div>
+              
+              <div className="mt-6 pt-6 border-t border-green-900">
+                <p className="text-green-600 text-center font-mono text-xs">
+                  HINT: PASSWORD = SYSTEM NAME
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-screen bg-black">
+      <div className="bg-gradient-to-r from-black via-gray-900 to-black border-b-2 border-green-500 shadow-lg shadow-green-500/50 p-4 flex items-center gap-3">
+        <div className="bg-green-500 p-2 rounded">
+          <Terminal className="text-black" size={28} />
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold text-green-500 font-mono">ZERO</h1>
+          <p className="text-sm text-green-400 font-mono">AI SYSTEM â€¢ SEARCH â€¢ CALCULATE â€¢ ANALYZE</p>
+        </div>
+        <div className="ml-auto flex gap-2">
+          <div className="bg-green-900 p-2 rounded border border-green-500">
+            <Calculator className="text-green-400" size={20} />
+          </div>
+          <div className="bg-green-900 p-2 rounded border border-green-500">
+            <Search className="text-green-400" size={20} />
+          </div>
+          <div className="bg-green-900 p-2 rounded border border-green-500">
+            <Shield className="text-green-400" size={20} />
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-black">
+        {messages.map((msg, idx) => (
+          <div
+            key={idx}
+            className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'}`}
+          >
+            <div className={`flex-shrink-0 w-8 h-8 rounded flex items-center justify-center border-2 ${
+              msg.role === 'user' ? 'bg-green-600 border-green-400' : 'bg-black border-green-500'
+            }`}>
+              {msg.role === 'user' ? (
+                <User className="text-black" size={18} />
+              ) : (
+                <Terminal className="text-green-500" size={18} />
+              )}
+            </div>
+            <div
+              className={`max-w-xs md:max-w-md lg:max-w-lg px-4 py-2 rounded ${
+                msg.role === 'user'
+                  ? 'bg-green-600 text-black border-2 border-green-400'
+                  : 'bg-gray-900 text-green-400 border-2 border-green-500 shadow-lg shadow-green-500/20'
+              }`}
+            >
+              <p className="whitespace-pre-wrap font-mono text-sm">{msg.content}</p>
+              {msg.links && msg.links.length > 0 && (
+                <div className="mt-3 space-y-2">
+                  {msg.links.map((link, linkIdx) => (
+                    <a
+                      key={linkIdx}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block px-3 py-2 bg-black hover:bg-green-900 text-green-400 hover:text-green-300 rounded text-sm font-mono transition-all border border-green-500 hover:border-green-400 hover:shadow-lg hover:shadow-green-500/50"
+                    >
+                      &gt;&gt; {link.name}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+        
+        {(isTyping || isSearching) && (
+          <div className="flex gap-3">
+            <div className="flex-shrink-0 w-8 h-8 rounded bg-black border-2 border-green-500 flex items-center justify-center">
+              {isSearching ? (
+                <Loader className="text-green-500 animate-spin" size={18} />
+              ) : (
+                <Terminal className="text-green-500" size={18} />
+              )}
+            </div>
+            <div className="bg-gray-900 px-4 py-2 rounded border-2 border-green-500">
+              {isSearching ? (
+                <div className="flex items-center gap-2 text-green-400 font-mono text-sm">
+                  <Search size={16} />
+                  <span>&gt;&gt; SCANNING DATABASE...</span>
+                </div>
+              ) : (
+                <div className="flex gap-1">
+                  <div className="w-2 h-2 bg-green-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }}></div>
+                  <div className="w-2 h-2 bg-green-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }}></div>
+                  <div className="w-2 h-2 bg-green-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }}></div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        <div ref={messagesEndRef} />
+      </div>
+
+      <div className="bg-black border-t-2 border-green-500 p-4">
+        <div className="flex gap-2 max-w-4xl mx-auto">
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyPress={handleKeyPress}
+            placeholder=">> ENTER COMMAND..."
+            className="flex-1 px-4 py-3 bg-black border-2 border-green-500 text-green-400 rounded font-mono focus:outline-none focus:ring-2 focus:ring-green-400 focus:border-green-400 placeholder-green-700"
+          />
+          <button
+            onClick={handleSend}
+            disabled={!input.trim()}
+            className="bg-green-600 text-black p-3 rounded hover:bg-green-500 disabled:bg-gray-700 disabled:cursor-not-allowed transition-all font-bold shadow-lg shadow-green-500/50"
+          >
+            <Send size={20} />
+          </button>
+        </div>
+        <p className="text-center text-xs text-green-600 mt-2 font-mono">
+          TRY: best pizza italy â€¢ tell me more â€¢ youtube â€¢ calculate 15 * 8
+        </p>
+      </div>
+    </div>
+  );
+}
